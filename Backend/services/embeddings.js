@@ -1,3 +1,5 @@
+import os from "os";
+import path from "path";
 import { OpenAIEmbeddings } from "@langchain/openai";
 
 let provider = null;
@@ -10,8 +12,13 @@ const openaiEmbeddings = new OpenAIEmbeddings({
 
 async function getLocalExtractor() {
   if (!extractorPromise) {
-    const { pipeline } = await import("@huggingface/transformers");
-    extractorPromise = pipeline("feature-extraction", "Xenova/all-MiniLM-L6-v2");
+    const transformers = await import("@huggingface/transformers");
+    transformers.env.cacheDir = path.join(os.tmpdir(), "transformers-cache");
+    transformers.env.allowLocalModels = false;
+    extractorPromise = transformers.pipeline(
+      "feature-extraction",
+      "Xenova/all-MiniLM-L6-v2"
+    );
   }
   return extractorPromise;
 }
