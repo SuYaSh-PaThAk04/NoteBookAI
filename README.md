@@ -68,43 +68,36 @@ Top Relevant Chunks ➜ LLM Response Generation ➜ Frontend Display
 
 ## ⚙️ Installation & Setup
 
-### 1️⃣ Clone the Repository
+## Installation & Setup
+
+### Backend
 ```bash
-git clone https://github.com/<your-username>/knowtify-ai-assistant.git
-cd knowtify-ai-assistant
-
-2️⃣ Install Dependencies
-Backend:
-cd server
+cd Backend
 npm install
+```
 
-Frontend:
-cd ../client
+Create `Backend/.env` from `Backend/.env.example` with `PORT`, `MONGO_URI`, `JWT_SECRET`, `OPENAI_API_KEY`, and optional Qdrant credentials. If Qdrant is unreachable, the app stores vectors in MongoDB.
+
+Log in once so Cursor agents can answer notebook questions:
+```bash
+npm run cursor-login
+```
+
+Then start the API:
+```bash
+npm run dev
+```
+
+### Frontend
+```bash
+cd Frontend
 npm install
-
-3️⃣ Create Environment File
-
-In server/.env:
-
-PORT=5000
-QDRANT_URL=http://localhost:6333
-QDRANT_API_KEY=your_qdrant_api_key
-OPENAI_API_KEY=your_openai_api_key
-
-4️⃣ Run the Application
-Start Backend:
-cd server
 npm run dev
+```
 
-Start Frontend:
-cd ../client
-npm run dev
-
-
-App will be running at:
-👉 Frontend: http://localhost:5173
-
-👉 Backend: http://localhost:5000
+App URLs:
+- Frontend: http://localhost:5173
+- Backend: http://localhost:5000
 
 🧩 Example Query Flow
 Step 1: Upload Knowledge Source

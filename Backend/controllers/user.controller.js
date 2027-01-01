@@ -6,7 +6,7 @@ export const registerUser = async (req, res) => {
   try {
     const { username, email, password } = req.body;
     if(!username||!email||!password){
-      return sendResponse(res,HTTP_STATUS.NOT_FOUND,false,"All the fields are required.")
+      return sendResponse(res,HTTP_STATUS.BAD_REQUEST,false,"All the fields are required.")
     }
     if (username.trim().length< 3) {
       return sendResponse(

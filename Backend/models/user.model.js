@@ -47,7 +47,7 @@ userSchema.methods.generateAccessToken=function(){
          email:this.email,
      },
    process.env.JWT_SECRET,
-   {expiresIn:"1h"}
+   {expiresIn:"7d"}
  );
    } catch (error) {
     console.log("Error in geenrating the aceess token : ",error.message);

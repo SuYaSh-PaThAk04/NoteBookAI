@@ -1,33 +1,29 @@
 import { Trash } from "lucide-react";
-import React from "react";
-import { deleteUploadedItem } from "../../../api/api";
+import { deleteUploadedItem, getErrorMessage } from "../../../api/api";
 import toast from "react-hot-toast";
 
 export default function UploadRes({ indexing, uploads, setUploads }) {
-
   const handleDelete = async (id, type) => {
     try {
       await deleteUploadedItem(id, type);
-      // Remove from state after deletion
-      toast.success("Resource Deleted Successfullly.")
+      toast.success("Resource deleted successfully.");
       setUploads((prev) => prev.filter((u) => u.id !== id));
     } catch (error) {
-      toast.error("Deletion Failed")
-      console.error(error);
+      toast.error(getErrorMessage(error, "Deletion failed"));
     }
   };
-  
 
   const renderName = (u) => {
     switch (u.type) {
       case "file":
         return `File: ${u.fileName || u.name}`;
       case "web":
-        return `Website: ${u.webUrl || u.url}`;
+        return `Website: ${u.name || u.title || u.webUrl || u.url}`;
       case "youtube":
-        return `YouTube: ${u.videoId || u.name}`;
+        return `YouTube: ${u.name || u.title || u.videoTitle || u.url}`;
       case "text":
-        return `Text: ${u.name || u.text?.slice(0, 30) + "..."}`;
+      case "note":
+        return `Text: ${u.name || u.text?.slice(0, 30) || "Note"}`;
       default:
         return u.name || u.id;
     }
@@ -35,9 +31,8 @@ export default function UploadRes({ indexing, uploads, setUploads }) {
 
   return (
     <div className="mt-5">
-      {/* Uploaded Section */}
       <div className="p-4 bg-white dark:bg-gray-900 shadow-md rounded-xl transition-colors duration-300">
-        <p className="font-semibold mb-4 text-lg dark:text-white">📑 Uploaded Resources</p>
+        <p className="font-semibold mb-4 text-lg dark:text-white">Uploaded Resources</p>
 
         {indexing && (
           <p className="text-blue-600 dark:text-blue-400 text-sm mb-2">Indexing your document...</p>

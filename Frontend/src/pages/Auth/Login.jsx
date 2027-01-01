@@ -2,7 +2,6 @@ import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { login } from "../../api/api.js";
 import toast from "react-hot-toast";
-import Spinner from "../../components/Spinner.jsx";
 
 export default function Login() {
   const navigate = useNavigate();
@@ -58,8 +57,9 @@ export default function Login() {
       setLoading(true);
       const res = await login(email, password);
 
-      if (res.data.success) {
-        localStorage.setItem("accessToken", res.data.accessToken);
+      const accessToken = res.data?.data?.accessToken;
+      if (res.data.success && accessToken) {
+        localStorage.setItem("accessToken", accessToken);
         toast.success("Login successful!");
         navigate("/dashboard");
       } else {
@@ -84,7 +84,7 @@ export default function Login() {
           <div>
             <label className="block text-sm mb-2">Email Address</label>
             <input
-              type="text"   // ✅ IMPORTANT
+              type="email"
               value={email}
               onChange={handleEmailChange}
               placeholder="Enter your email"

@@ -22,17 +22,16 @@ function Hero() {
 
       {/* Subtext */}
       <p className="mt-8 max-w-3xl mx-auto text-lg md:text-xl text-gray-600 dark:text-gray-300">
-     Instantly extract insights from unstructured data sources like PDFs, videos, and web pages. Powered by OpenAI’s advanced LLMs and scalable Vector Databases (Qdrant).
+     Instantly extract insights from unstructured data sources like PDFs, videos, and web pages. Retrieval uses vector search, and Cursor agents write the answers.
       </p>
       <p className="mt-3 max-w-2xl mx-auto text-base md:text-lg text-gray-500 dark:text-gray-400">
-        No more endless scrolling or manual reading. Get precise, relevant
-        answers in seconds, boost productivity, and focus on what matters most.
+        Upload PDFs, notes, videos, and web pages, then ask questions or generate summaries with Cursor agents.
       </p>
 
       {/* CTA Buttons */}
       <div className="mt-10 flex flex-col sm:flex-row justify-center gap-5">
         <button
-          onClick={() => navigate("/dashboard")}
+          onClick={() => navigate("/signup")}
           className="group relative overflow-hidden bg-green-500 text-white px-8 py-4 rounded-2xl text-lg font-semibold shadow-lg hover:scale-105 hover:shadow-green-500/40 transition-all duration-300 flex items-center"
         >
           <span className="mr-3">
@@ -48,7 +47,7 @@ function Hero() {
         {[
           "✅ Secure & Private",
           "⚡ Instant Analysis",
-          "🔒 No Registration Required",
+          "🔒 Private per-user notebooks",
         ].map((feature, i) => (
           <p
             key={i}

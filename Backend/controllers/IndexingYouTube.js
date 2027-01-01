@@ -1,78 +1,49 @@
-import { OpenAIEmbeddings } from "@langchain/openai";
-import { RecursiveCharacterTextSplitter } from "langchain/text_splitter";
-import { QdrantVectorStore } from "@langchain/qdrant";
+import crypto from "crypto";
 import { YoutubeLoader } from "@langchain/community/document_loaders/web/youtube";
 import sendResponse from "../utils/sendResponse.js";
 import HTTP_STATUS from "../utils/constants.js";
-import crypto from "crypto";
+import { splitDocuments } from "../utils/chunking.js";
+import { upsertChunks } from "../services/vectorStore.js";
 
 export const indexYoutube = async (req, res) => {
   try {
     const { url } = req.body;
     if (!url) {
-      return sendResponse(
-        res,
-        HTTP_STATUS.BAD_REQUEST,
-        false,
-        "No YouTube URL provided"
-      );
+      return sendResponse(res, HTTP_STATUS.BAD_REQUEST, false, "No YouTube URL provided");
     }
-    const videoId = crypto.randomUUID();
 
+    const userId = String(req.user._id);
+    const videoId = crypto.randomUUID();
     const loader = YoutubeLoader.createFromUrl(url, {
       language: "en",
       addVideoInfo: true,
     });
 
     const docs = await loader.load();
-
-    const splitter = new RecursiveCharacterTextSplitter({
-      chunkSize: 1000,
-      chunkOverlap: 200,
-    });
-    const chunks = await splitter.splitDocuments(docs);
-
-    const type = "youtube";
-
-    chunks.forEach((chunk) => {
-      chunk.metadata = {
-        ...(chunk.metadata || {}),
-        videoId,
-        url,
-        type,
-      };
+    const title = docs[0]?.metadata?.title || "YouTube video";
+    const chunks = await splitDocuments(docs, {
+      videoId,
+      sourceId: videoId,
+      url,
+      title,
+      name: title,
+      type: "youtube",
+      userId,
     });
 
-    const embeddings = new OpenAIEmbeddings({
-      model: "text-embedding-3-small",
-    });
-    console.log(process.env.QDRANT_URL);
+    await upsertChunks(userId, chunks);
 
-    await QdrantVectorStore.fromDocuments(chunks, embeddings, {
-      url: process.env.QDRANT_URL,
-      apiKey: process.env.QDRANT_API_KEY,
-      collectionName: "noteai-collection",
+    return sendResponse(res, HTTP_STATUS.CREATED, true, "YouTube video indexed successfully", {
+      id: videoId,
+      videoId,
+      videoTitle: title,
+      name: title,
+      url,
+      chunksCount: chunks.length,
+      type: "youtube",
     });
-
-    return sendResponse(
-      res,
-      HTTP_STATUS.CREATED,
-      true,
-      "YouTube video indexed seccessfully",
-      {
-        videoId,
-        videoTitle: docs[0].metadata.title || "Unknown",
-        chunksCount: chunks.length,
-        type,
-      }
-    );
   } catch (error) {
-    console.log(error);
-    return sendResponse(
-      res,
-      HTTP_STATUS.INTERNAL_SERVER_ERROR,
-      false,
-      "Indexing failed"
-    );
+    console.error(error);
+    return sendResponse(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, false, "Indexing failed");
   }
 };

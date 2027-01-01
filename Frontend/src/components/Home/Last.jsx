@@ -27,7 +27,7 @@ function Last() {
         {/* CTA Button */}
         <div className="mt-10">
           <button
-            onClick={() => navigate("/dashboard")}
+            onClick={() => navigate("/signup")}
             className="bg-white text-green-700 dark:bg-green-600 dark:text-gray-100 
                        px-8 py-4 md:px-10 md:py-4 rounded-2xl text-lg md:text-xl font-semibold 
                        shadow-md hover:shadow-xl hover:scale-105 

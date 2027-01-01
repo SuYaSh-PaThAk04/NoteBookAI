@@ -1,124 +1,99 @@
-import { OpenAIEmbeddings } from "@langchain/openai";
-import { QdrantVectorStore } from "@langchain/qdrant";
 import sendResponse from "../utils/sendResponse.js";
 import HTTP_STATUS from "../utils/constants.js";
-import OpenAI from "openai";
+import { generateNotebookAnswer } from "../services/cursorAgent.js";
+import { getSourceTexts, searchChunks } from "../services/vectorStore.js";
 
-const client = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-});
+const histories = new Map();
 
-let history=[];
+function getHistory(userId) {
+  if (!histories.has(userId)) histories.set(userId, []);
+  return histories.get(userId);
+}
 
 export const RetriveAnswer = async (req, res) => {
   try {
     const { query } = req.body;
-
-    history.push({role:"user",content:query})
-
-    if (!query) {
-      return sendResponse(
-        res,
-        HTTP_STATUS.BAD_REQUEST,
-        false,
-        "Query is required"
-      );
+    if (!query?.trim()) {
+      return sendResponse(res, HTTP_STATUS.BAD_REQUEST, false, "Query is required");
     }
 
-    // Embeddings setup
-    const embeddings = new OpenAIEmbeddings({
-      model: "text-embedding-3-small",
+    const userId = String(req.user._id);
+    const history = getHistory(userId);
+    const relevantDocs = await searchChunks(userId, query.trim(), 5);
+    const { answer, provider, warning } = await generateNotebookAnswer({
+      query: query.trim(),
+      docs: relevantDocs,
+      history,
+      mode: "chat",
     });
 
-    // Connect to existing Qdrant collection
-    const vectorStore = await QdrantVectorStore.fromExistingCollection(
-      embeddings,
-      {
-        url: process.env.QDRANT_URL,
-        apiKey: process.env.QDRANT_API_KEY,
-        collectionName: "noteai-collection",
-      }
-    );
+    history.push({ role: "user", content: query.trim() });
+    history.push({ role: "assistant", content: answer });
+    if (history.length > 20) history.splice(0, history.length - 20);
 
-    // Create retriever
-    const retriever = vectorStore.asRetriever({ k: 3 });
-    
-
-    let relevantDocs = await retriever.invoke(query);
-
-    relevantDocs = relevantDocs.map((doc) => {
-      return {
-        pageContent:
-          doc.pageContent ||
-          doc.metadata?.pageContent ||
-          doc.payload?.pageContent ||
-          "",
-        metadata: doc.metadata || doc.payload || {},
-        id: doc.id,
-      };
+    return sendResponse(res, HTTP_STATUS.OK, true, "Answer generated successfully", {
+      answer,
+      provider,
+      warning,
+      sources: relevantDocs.map((doc) => ({
+        name:
+          doc.metadata?.fileName ||
+          doc.metadata?.title ||
+          doc.metadata?.name ||
+          doc.metadata?.url ||
+          "Source",
+        type: doc.metadata?.type,
+        excerpt: doc.pageContent?.slice(0, 180),
+      })),
     });
-
-    // System prompt
-    const SYSTEM_PROMPT = `
-You are an intelligent AI assistant designed to answer user queries using ONLY the provided context by user.
-
- Rules to Follow :
-
-1- If the context is in Hindi, answer in Hinglish or English.
-
-2- Always mention the page number from the PDF, if available.
-
-3- If no context is provided, reply:
- 👉 "Please provide a context so I can help you better."
-
-4- If the user just wants to chat, respond in a friendly, conversational tone.
-
-5- Always explain your answer step by step, using new lines for clarity.
-
-6- Keep your answers precise, and easy to understand.
-
-7-Also use emojis for interaction.
-
- 
-Context:
-${JSON.stringify(relevantDocs)}
-`;
-
-    // Call OpenAI
-    const response = await client.chat.completions.create({
-      model: "gpt-4.1-mini",
-      messages: [
-        { role: "system", content: SYSTEM_PROMPT },
-        ...history,
-      ],
-      
-    });
-
-    const assistantMessage=response.choices[0].message.content;
-    history.push({role:"assistant",content:assistantMessage})
-
-    // Send response
-    return sendResponse(
-      res,
-      HTTP_STATUS.OK,
-      true,
-      "Answer generated successfully",
-      {
-        answer: assistantMessage
-      }
-    );
   } catch (error) {
     console.error("Retrieval error:", error?.message || error);
     return sendResponse(
       res,
-      HTTP_STATUS.BAD_REQUEST,
+      HTTP_STATUS.INTERNAL_SERVER_ERROR,
       false,
-      "Retrieval failed"
+      error?.message || "Retrieval failed"
     );
   }
 };
 
-export const reset=async(req,res)=>{
-  history=[];
-  return sendResponse(res,HTTP_STATUS.OK,true,"Cleared History")
-}
+export const summarizeSources = async (req, res) => {
+  try {
+    const userId = String(req.user._id);
+    const docs = await getSourceTexts(userId, 16);
+    if (!docs.length) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        false,
+        "Upload a source before summarizing"
+      );
+    }
+
+    const { answer, provider, warning } = await generateNotebookAnswer({
+      query: "Summarize all of my uploaded notebook sources.",
+      docs,
+      history: [],
+      mode: "summarize",
+    });
+
+    return sendResponse(res, HTTP_STATUS.OK, true, "Summary generated successfully", {
+      answer,
+      provider,
+      warning,
+    });
+  } catch (error) {
+    console.error("Summarize error:", error?.message || error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.INTERNAL_SERVER_ERROR,
+      false,
+      error?.message || "Summarize failed"
+    );
+  }
+};
+
+export const reset = async (req, res) => {
+  histories.set(String(req.user._id), []);
+  return sendResponse(res, HTTP_STATUS.OK, true, "Cleared History");
+};

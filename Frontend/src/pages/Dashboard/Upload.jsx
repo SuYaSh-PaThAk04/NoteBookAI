@@ -6,6 +6,7 @@ import {
   uploadYoutubeLink,
   indexText,
   indexWebsite,
+  getErrorMessage,
 } from "../../api/api";
 import UploadRes from "./components/UploadRes";
 import toast from "react-hot-toast";
@@ -19,104 +20,57 @@ export default function Upload() {
   const [uploads, setUploads] = useState([]);
   const [indexing, setIndexing] = useState(false);
 
+  const refreshUploads = async () => {
+    const data = await getUploadedFiles();
+    setUploads(Array.isArray(data?.data) ? data.data : []);
+  };
+
   useEffect(() => {
-    const fetchUploads = async () => {
-      try {
-        const data = await getUploadedFiles();
-       console.log(data);
-        setUploads(data.data);
-      } catch (err) {
-        console.error("Failed to fetch uploads:", err);
-      }
-    };
-    fetchUploads();
+    refreshUploads().catch((err) => {
+      console.error("Failed to fetch uploads:", err);
+    });
   }, []);
 
-  const handleFileChange = (e) => setFile(e.target.files[0]);
+  const handleFileChange = (e) => setFile(e.target.files[0] || null);
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    const dropped = e.dataTransfer.files?.[0];
+    if (dropped) setFile(dropped);
+  };
 
   const handleUpload = async () => {
-    if (activeTab === "files" && file) {
-      try {
-        setIndexing(true);
-        const data = await uploadFile(file);
-        toast.success("File Indexed Succesfully")
-        setUploads((prev) => [
-          ...prev,
-          {
-            type: data.data.type,
-            fileId: data.data.fileId,
-            fileName: data.data.fileName,
-            pageCount: data.data.pageCount,
-          },
-        ]);
-        setFile(null);
-      } catch (err) {
-        toast.error("Indexing Failed")
-        console.error("Upload error:", err);
-      } finally {
-        setIndexing(false);
-      }
-    } else if (activeTab === "youtube" && youtubeLink) {
-      try {
-        setIndexing(true);
-        const data = await uploadYoutubeLink(youtubeLink);
-         toast.success("Youtube Link Indexed Succesfully")
-        setUploads((prev) => [
-          ...prev,
-          {
-            type: data.data.type,
-            name: data.data.videoTitle,
-            videoId: data.data.videoId,
-          },
-        ]);
-        setYoutubeLink("");
-      } catch (err) {
-        toast.error("Indexing Failed")
-        console.error("YouTube upload error:", err);
-      } finally {
-        setIndexing(false);
-      }
-    } else if (activeTab === "text" && text.trim()) {
+    try {
       setIndexing(true);
-      const data = await indexText(text);
-       toast.success("Texts Indexed Succesfully")
-      setUploads((prev) => [
-        ...prev,
-        {
-          type: "text",
-          name: data.data.text.slice(0, 30) + "...",
-          id: data.data.id,
-        },
-      ]);
-      setText("");
-      setIndexing(false);
-    } else if (activeTab === "website" && websiteLink) {
-      try {
-        setIndexing(true);
-        const data = await indexWebsite(websiteLink);
-         toast.success("Web Indexed Succesfully")
-        console.log(data);
-        
-        setUploads((prev) => [
-          ...prev,
-          {
-            type: data.data.type || "web",
-            name: data.data.webUrl||websiteLink,
-            id: data.data.webId,
-          },
-        ]);
+
+      if (activeTab === "files" && file) {
+        await uploadFile(file);
+        toast.success("File indexed successfully");
+        setFile(null);
+      } else if (activeTab === "youtube" && youtubeLink) {
+        await uploadYoutubeLink(youtubeLink);
+        toast.success("YouTube link indexed successfully");
+        setYoutubeLink("");
+      } else if (activeTab === "text" && text.trim()) {
+        await indexText(text);
+        toast.success("Text indexed successfully");
+        setText("");
+      } else if (activeTab === "website" && websiteLink) {
+        await indexWebsite(websiteLink);
+        toast.success("Website indexed successfully");
         setWebsiteLink("");
-      } catch (error) {
-        toast.error("Indexing Failed")
-        console.error("Website upload error:", error);
-      } finally {
-        setIndexing(false);
+      } else {
+        toast.error("Please choose a resource.");
+        return;
       }
-    } else {
-      toast.error("Please choose resources.")
+
+      await refreshUploads();
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Indexing failed"));
+    } finally {
+      setIndexing(false);
     }
   };
-console.log(uploads);
 
   return (
     <>
@@ -125,7 +79,6 @@ console.log(uploads);
           Upload Sources
         </h2>
 
-        {/* Tab Selector */}
         <div className="flex flex-wrap justify-center gap-3 mb-6">
           {["files", "youtube", "text", "website"].map((tab) => (
             <button
@@ -143,9 +96,12 @@ console.log(uploads);
           ))}
         </div>
 
-        {/* Conditional Inputs */}
         {activeTab === "files" && (
-          <div className="border-2 border-dashed border-green-400 dark:border-green-600 rounded-lg p-6 flex flex-col items-center justify-center cursor-pointer hover:bg-green-50 dark:hover:bg-gray-800 transition">
+          <div
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={handleDrop}
+            className="border-2 border-dashed border-green-400 dark:border-green-600 rounded-lg p-6 flex flex-col items-center justify-center cursor-pointer hover:bg-green-50 dark:hover:bg-gray-800 transition"
+          >
             <UploadIcon size={40} className="text-green-600 dark:text-green-400 mb-2" />
             <p className="text-gray-700 dark:text-gray-300 mb-2">
               Drop a file here or{" "}
@@ -153,6 +109,7 @@ console.log(uploads);
             </p>
             <input
               type="file"
+              accept=".pdf,.csv,.txt,.docx,application/pdf,text/csv,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
               onChange={handleFileChange}
               className="hidden"
               id="fileUpload"
@@ -164,7 +121,7 @@ console.log(uploads);
               Choose File
             </label>
             {file && (
-              <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">📄 {file.name}</p>
+              <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">{file.name}</p>
             )}
           </div>
         )}
@@ -200,7 +157,8 @@ console.log(uploads);
 
         <button
           onClick={handleUpload}
-          className="w-full bg-green-700 text-white px-4 py-2 rounded-lg hover:bg-green-600 transition-all duration-300"
+          disabled={indexing}
+          className="w-full bg-green-700 text-white px-4 py-2 rounded-lg hover:bg-green-600 transition-all duration-300 disabled:opacity-60"
         >
           {indexing ? "Indexing..." : "Upload"}
         </button>

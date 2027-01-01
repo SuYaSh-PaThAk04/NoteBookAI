@@ -1,9 +1,9 @@
-import React, { useState, useRef, useEffect } from "react";
-import { OctagonX, Send } from "lucide-react";
-import { getAnswer, reset } from "../../api/api";
+import { useState, useRef, useEffect } from "react";
+import { BookOpen, OctagonX, Send } from "lucide-react";
+import { getAnswer, reset, summarizeSources, getErrorMessage } from "../../api/api";
 import { useTheme } from "../../context/ThemeContext";
 import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm"; // supports tables, strikethrough, task lists
+import remarkGfm from "remark-gfm";
 import toast from "react-hot-toast";
 
 function Chat() {
@@ -17,58 +17,58 @@ function Chat() {
   const [loading, setLoading] = useState(false);
   const messagesEndRef = useRef(null);
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  const persist = (updated) => {
+    localStorage.setItem("chatHistory", JSON.stringify(updated));
+    return updated;
   };
 
   useEffect(() => {
-    scrollToBottom();
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, loading]);
 
   const handleReset = async () => {
     try {
       await reset();
-      toast.success("Clearing all messages.")
+      toast.success("Cleared all messages.");
       setMessages([]);
       localStorage.removeItem("chatHistory");
     } catch (error) {
-      toast.error("Some thing went wrong.Please try again.")
-      console.log(error);
+      toast.error(getErrorMessage(error, "Could not clear chat."));
     }
   };
 
+  const appendAi = (content, sources) => {
+    setMessages((prev) => persist([...prev, { role: "ai", content, sources }]));
+  };
+
   const handleSend = async () => {
-    if (!input.trim()) return;
+    if (!input.trim() || loading) return;
 
-    const userMessage = { role: "user", content: input };
-    setMessages((prev) => {
-      const updated = [...prev, userMessage];
-      localStorage.setItem("chatHistory", JSON.stringify(updated));
-      return updated;
-    });
-
-    const question = input;
+    const question = input.trim();
+    setMessages((prev) => persist([...prev, { role: "user", content: question }]));
     setInput("");
     setLoading(true);
 
     try {
       const data = await getAnswer(question);
-      const aiReply = data?.data?.answer || "Sorry, I couldn't find an answer.";
-      setMessages((prev) => {
-        const updated = [...prev, { role: "ai", content: aiReply }];
-        localStorage.setItem("chatHistory", JSON.stringify(updated));
-        return updated;
-      });
+      appendAi(data?.data?.answer || "Sorry, I couldn't find an answer.", data?.data?.sources);
     } catch (error) {
-      console.error("Error getting AI answer:", error);
-      setMessages((prev) => {
-        const updated = [
-          ...prev,
-          { role: "ai", content: "Oops! Something went wrong." },
-        ];
-        localStorage.setItem("chatHistory", JSON.stringify(updated));
-        return updated;
-      });
+      appendAi(getErrorMessage(error, "Oops! Something went wrong."));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSummarize = async () => {
+    if (loading) return;
+    setLoading(true);
+    setMessages((prev) => persist([...prev, { role: "user", content: "Summarize my sources" }]));
+
+    try {
+      const data = await summarizeSources();
+      appendAi(data?.data?.answer || "Sorry, I couldn't summarize those sources.");
+    } catch (error) {
+      appendAi(getErrorMessage(error, "Summarize failed."));
     } finally {
       setLoading(false);
     }
@@ -80,28 +80,32 @@ function Chat() {
         darkMode ? "bg-gray-800 text-white" : "bg-white text-gray-900"
       }`}
     >
-      {/* Header */}
       <div
-        className={`p-4 border-b flex flex-col sm:flex-row justify-between items-center ${
-          darkMode
-            ? "bg-gray-800 border-gray-700"
-            : "bg-green-50 border-green-200"
+        className={`p-4 border-b flex flex-col sm:flex-row justify-between items-center gap-3 ${
+          darkMode ? "bg-gray-800 border-gray-700" : "bg-green-50 border-green-200"
         }`}
       >
-        <h2 className="text-xl font-semibold">💬 Chat</h2>
-        <p className="text-sm text-gray-500 dark:text-gray-300 mt-1 sm:mt-0">
-          Ask questions about your uploaded sources
-        </p>
+        <div>
+          <h2 className="text-xl font-semibold">Chat</h2>
+          <p className="text-sm text-gray-500 dark:text-gray-300">
+            Ask questions about your uploaded sources
+          </p>
+        </div>
+        <button
+          onClick={handleSummarize}
+          disabled={loading}
+          className="flex items-center gap-2 bg-green-700 text-white px-3 py-2 rounded-lg hover:bg-green-600 disabled:opacity-50"
+        >
+          <BookOpen size={16} />
+          Summarize
+        </button>
       </div>
 
-      {/* Messages Area */}
       <div className="flex-1 overflow-y-auto p-4 space-y-3">
         {messages.map((msg, i) => (
           <div
             key={i}
-            className={`flex ${
-              msg.role === "user" ? "justify-end" : "justify-start"
-            }`}
+            className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
           >
             <div
               className={`px-4 py-2 rounded-lg max-w-md text-md break-words leading-loose shadow ${
@@ -113,54 +117,40 @@ function Chat() {
               }`}
             >
               {msg.role === "ai" ? (
-                <ReactMarkdown
-  remarkPlugins={[remarkGfm]}
-  components={{
-    code({ inline, className, children, ...props }) {
-      const match = /language-(\w+)/.exec(className || "")
-      return !inline ? (
-        <pre
-          className={`overflow-x-auto rounded-md my-2 p-3 text-sm ${
-            darkMode
-              ? "bg-gray-900 text-green-300"
-              : "bg-gray-100 text-green-800"
-          }`}
-        >
-          <code {...props}>{children}</code>
-        </pre>
-      ) : (
-        <code
-          className={`px-1 rounded ${
-            darkMode ? "bg-gray-800 text-green-300" : "bg-gray-200 text-green-800"
-          }`}
-          {...props}
-        >
-          {children}
-        </code>
-      )
-    },
-    strong: ({ children }) => (
-      <strong className="font-semibold">{children}</strong>
-    ),
-    em: ({ children }) => (
-      <em className="italic">{children}</em>
-    ),
-    ul: ({ children }) => (
-      <ul className="list-disc ml-6">{children}</ul>
-    ),
-    ol: ({ children }) => (
-      <ol className="list-decimal ml-6">{children}</ol>
-    ),
-    a: ({ href, children }) => (
-      <a href={href} target="_blank" rel="noreferrer" className="text-green-500 underline">
-        {children}
-      </a>
-    ),
-  }}
->
-  {msg.content}
-</ReactMarkdown>
-
+                <>
+                  <ReactMarkdown
+                    remarkPlugins={[remarkGfm]}
+                    components={{
+                      code({ inline, className, children, ...props }) {
+                        return !inline ? (
+                          <pre
+                            className={`overflow-x-auto rounded-md my-2 p-3 text-sm ${
+                              darkMode ? "bg-gray-900 text-green-300" : "bg-gray-100 text-green-800"
+                            }`}
+                          >
+                            <code {...props}>{children}</code>
+                          </pre>
+                        ) : (
+                          <code
+                            className={`px-1 rounded ${
+                              darkMode ? "bg-gray-800 text-green-300" : "bg-gray-200 text-green-800"
+                            }`}
+                            {...props}
+                          >
+                            {children}
+                          </code>
+                        );
+                      },
+                    }}
+                  >
+                    {msg.content}
+                  </ReactMarkdown>
+                  {msg.sources?.length > 0 && (
+                    <div className="mt-2 text-xs opacity-80">
+                      Sources: {msg.sources.map((source) => source.name).join(", ")}
+                    </div>
+                  )}
+                </>
               ) : (
                 msg.content
               )}
@@ -177,12 +167,9 @@ function Chat() {
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Input Box */}
       <div
         className={`p-3 border-t flex items-center gap-3 ${
-          darkMode
-            ? "bg-gray-700 border-gray-700"
-            : "bg-green-100 border-green-200"
+          darkMode ? "bg-gray-700 border-gray-700" : "bg-green-100 border-green-200"
         }`}
       >
         <input
@@ -191,9 +178,7 @@ function Chat() {
           onChange={(e) => setInput(e.target.value)}
           placeholder="Type your question..."
           className={`flex-1 bg-transparent outline-none px-3 py-2 rounded-lg ${
-            darkMode
-              ? "text-white placeholder-gray-400"
-              : "text-gray-900 placeholder-gray-600"
+            darkMode ? "text-white placeholder-gray-400" : "text-gray-900 placeholder-gray-600"
           }`}
           onKeyDown={(e) => e.key === "Enter" && handleSend()}
         />
@@ -201,11 +186,7 @@ function Chat() {
         <button
           onClick={handleReset}
           disabled={loading}
-          className={`p-2 rounded-lg transition ${
-            darkMode
-              ? "bg-green-600 hover:bg-green-500 text-white"
-              : "bg-green-600 hover:bg-green-700 text-white"
-          } disabled:opacity-50 disabled:cursor-not-allowed`}
+          className="p-2 rounded-lg bg-green-600 hover:bg-green-700 text-white disabled:opacity-50"
         >
           <OctagonX size={20} />
         </button>
@@ -213,11 +194,7 @@ function Chat() {
         <button
           onClick={handleSend}
           disabled={loading}
-          className={`p-2 rounded-lg transition ${
-            darkMode
-              ? "bg-green-600 hover:bg-green-500 text-white"
-              : "bg-green-600 hover:bg-green-700 text-white"
-          } disabled:opacity-50 disabled:cursor-not-allowed`}
+          className="p-2 rounded-lg bg-green-600 hover:bg-green-700 text-white disabled:opacity-50"
         >
           <Send size={20} />
         </button>

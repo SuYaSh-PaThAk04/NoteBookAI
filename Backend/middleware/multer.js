@@ -1,17 +1,22 @@
-import multer from 'multer';
-import fs from 'fs';
+import multer from "multer";
+import fs from "fs";
+import os from "os";
+import path from "path";
 
-// uploads folder ensure karein
-const uploadDir = 'uploads';
+const uploadDir = process.env.VERCEL
+  ? path.join(os.tmpdir(), "knowtify-uploads")
+  : "uploads";
+
 if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir);
+  fs.mkdirSync(uploadDir, { recursive: true });
 }
 
-// Storage setup
 const storage = multer.diskStorage({
   destination: (_, __, cb) => cb(null, uploadDir),
   filename: (_, file, cb) => cb(null, `${Date.now()}-${file.originalname}`),
 });
 
-// Export single file middleware
-export const uploadPDF = multer({ storage }).single('pdf');
+export const uploadPDF = multer({
+  storage,
+  limits: { fileSize: 15 * 1024 * 1024 },
+}).single("pdf");

@@ -29,10 +29,9 @@ export default function Signup() {
       // ✅ CORRECT ORDER
       const res = await signup(email, username, password);
 
-      if (res.data.success) {
-        // ✅ save token for auto-login
-        localStorage.setItem("accessToken", res.data.accessToken);
-
+      const accessToken = res.data?.data?.accessToken;
+      if (res.data.success && accessToken) {
+        localStorage.setItem("accessToken", accessToken);
         toast.success("Signup successful!");
         navigate("/dashboard");
       } else {

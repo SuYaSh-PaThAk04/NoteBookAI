@@ -1,47 +1,81 @@
 import axios from "axios";
-import { load } from "cheerio";  // Correct way to import
+import { load } from "cheerio";
 import crypto from "crypto";
-import { OpenAIEmbeddings } from "@langchain/openai";
-import { QdrantVectorStore } from "@langchain/qdrant";
 import sendResponse from "../utils/sendResponse.js";
 import HTTP_STATUS from "../utils/constants.js";
-import { RecursiveCharacterTextSplitter } from "langchain/text_splitter";
+import { splitText } from "../utils/chunking.js";
+import { upsertChunks } from "../services/vectorStore.js";
+
+function normalizeUrl(baseUrl, href) {
+  try {
+    return new URL(href, baseUrl).toString();
+  } catch {
+    return null;
+  }
+}
 
 export const indexWeb = async (req, res) => {
   const { webUrl } = req.body;
 
   if (!webUrl) {
-    return sendResponse(res, HTTP_STATUS.NOT_FOUND, false, "Web URL required");
+    return sendResponse(res, HTTP_STATUS.BAD_REQUEST, false, "Web URL required");
+  }
+
+  let startUrl;
+  try {
+    startUrl = new URL(webUrl).toString();
+  } catch {
+    return sendResponse(res, HTTP_STATUS.BAD_REQUEST, false, "Invalid website URL");
   }
 
   try {
+    const userId = String(req.user._id);
+    const webId = crypto.randomUUID();
     const visitedUrls = new Set();
-    const urlQueue = [webUrl];
+    const urlQueue = [startUrl];
     const maxPages = 10;
+    let title = startUrl;
+    const allChunks = [];
 
     while (urlQueue.length > 0 && visitedUrls.size < maxPages) {
       const currentUrl = urlQueue.shift();
-      if (visitedUrls.has(currentUrl)) continue;
+      if (!currentUrl || visitedUrls.has(currentUrl)) continue;
+      visitedUrls.add(currentUrl);
 
       try {
-        const { data: html } = await axios.get(currentUrl);
-        const $ = load(html);  // Use load from cheerio
-        const textContent = $('body').text().replace(/\s+/g, ' ').trim();
+        const { data: html } = await axios.get(currentUrl, {
+          timeout: 15000,
+          headers: { "User-Agent": "KnowtifyBot/1.0" },
+        });
+        const $ = load(html);
+        const pageTitle = $("title").first().text().trim();
+        if (pageTitle && title === startUrl) title = pageTitle;
 
+        const textContent = $("body").text().replace(/\s+/g, " ").trim();
         if (textContent) {
-          await storeInQdrant(currentUrl, textContent);
-          console.log(`Indexed: ${currentUrl}`);
+          const chunks = await splitText(textContent, {
+            webId,
+            sourceId: webId,
+            url: currentUrl,
+            webUrl: startUrl,
+            title,
+            name: title,
+            type: "web",
+            userId,
+          });
+          allChunks.push(...chunks);
         }
 
-        visitedUrls.add(currentUrl);
-
-        $('a[href]').each((_, el) => {
-          const link = $(el).attr('href');
-          if (link) {
-            let fullLink = link.startsWith('http') ? link : `${webUrl}${link}`;
-            if (fullLink.startsWith(webUrl) && !visitedUrls.has(fullLink)) {
-              urlQueue.push(fullLink);
-            }
+        $("a[href]").each((_, el) => {
+          const href = $(el).attr("href");
+          const fullLink = href ? normalizeUrl(currentUrl, href) : null;
+          if (
+            fullLink &&
+            fullLink.startsWith(startUrl) &&
+            !visitedUrls.has(fullLink) &&
+            !urlQueue.includes(fullLink)
+          ) {
+            urlQueue.push(fullLink);
           }
         });
       } catch (err) {
@@ -49,46 +83,29 @@ export const indexWeb = async (req, res) => {
       }
     }
 
-    return sendResponse(
-      res,
-      HTTP_STATUS.OK,
-      true,
-      "Website indexed successfully",
-      { webUrl,indexedPages: visitedUrls.size }
-    );
+    if (!allChunks.length) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        false,
+        "Could not extract text from that website"
+      );
+    }
+
+    await upsertChunks(userId, allChunks);
+
+    return sendResponse(res, HTTP_STATUS.OK, true, "Website indexed successfully", {
+      id: webId,
+      webId,
+      webUrl: startUrl,
+      url: startUrl,
+      title,
+      name: title,
+      type: "web",
+      indexedPages: visitedUrls.size,
+    });
   } catch (error) {
     console.error("Indexing failed:", error);
-    return sendResponse(
-      res,
-      HTTP_STATUS.INTERNAL_SERVER_ERROR,
-      false,
-      "Indexing failed"
-    );
+    return sendResponse(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, false, "Indexing failed");
   }
 };
-
-async function storeInQdrant(url, textContent) {
-  const webId = crypto.randomUUID();
-  const type = "web";
-
-  const textSplitter = new RecursiveCharacterTextSplitter({
-    chunkSize: 1000,
-    chunkOverlap: 200,
-  });
-
-  const docs = [{ pageContent: textContent, metadata: { url } }];
-  const chunks = await textSplitter.splitDocuments(docs);
-
-  const chunksWithMetadata = chunks.map((chunk) => ({
-    ...chunk,
-    metadata: { ...chunk.metadata, webId, type },
-  }));
-
-  const embeddings = new OpenAIEmbeddings({ model: "text-embedding-3-small" });
-
-  await QdrantVectorStore.fromDocuments(chunksWithMetadata, embeddings, {
-    url: process.env.QDRANT_URL,
-    apiKey: process.env.QDRANT_API_KEY,
-    collectionName: "noteai-collection",
-  });
-}

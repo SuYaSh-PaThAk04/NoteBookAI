@@ -56,9 +56,14 @@ export default function Navbar({ type }) {
                 : <Moon size={20} className="text-gray-800" />}
             </button>
 
-            {/* Get Started Button */}
             <button
-              onClick={() => navigate("/dashboard")}
+              onClick={() => navigate("/login")}
+              className="text-green-800 dark:text-green-300 font-medium px-2"
+            >
+              Login
+            </button>
+            <button
+              onClick={() => navigate("/signup")}
               className="bg-green-700 text-white px-4 sm:px-6 py-2 rounded-lg 
                          text-base sm:text-lg font-medium shadow-md 
                          hover:bg-green-600 hover:scale-105 

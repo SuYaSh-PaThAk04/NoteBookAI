@@ -1,14 +1,27 @@
 import mongoose from "mongoose";
 
-const connectDB = async () => {
-  try {
-    const connectionInstance = await mongoose.connect(process.env.MONGO_URI);
+let connectionPromise = null;
 
-    console.log(`✅ MongoDB connected: ${connectionInstance.connection.host}`);
-  } catch (error) {
-    console.error("❌ MongoDB connection error:", error.message);
-    process.exit(1); // Stop the server if DB fails
+const connectDB = async () => {
+  if (mongoose.connection.readyState === 1) {
+    return mongoose.connection;
   }
+
+  if (!connectionPromise) {
+    connectionPromise = mongoose
+      .connect(process.env.MONGO_URI)
+      .then((connectionInstance) => {
+        console.log(`MongoDB connected: ${connectionInstance.connection.host}`);
+        return connectionInstance;
+      })
+      .catch((error) => {
+        connectionPromise = null;
+        console.error("MongoDB connection error:", error.message);
+        throw error;
+      });
+  }
+
+  return connectionPromise;
 };
 
 export default connectDB;
